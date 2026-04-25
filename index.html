@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EtherChannel + VLAN Simulator</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Sora:wght@300;500;700;800&display=swap');
+:root {
+  --bg:#080d1a; --surface:#0f1625; --panel:#151f35; --panel2:#1a2540;
+  --border:#1e3050; --border2:#2a4070;
+  --accent:#00d4ff; --accent2:#ff6b35; --green:#00ffaa;
+  --yellow:#ffd166; --red:#ff4d6d; --purple:#b97cff;
+  --text:#ddeeff; --muted:#5a7a9a;
+  --mono:'JetBrains Mono',monospace; --sans:'Sora',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:100vh;overflow-x:hidden;}
+
+/* ── TOP BAR ── */
+.topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:.6rem 1.2rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap;}
+.topbar h1{font-size:1rem;font-weight:800;letter-spacing:-.01em;background:linear-gradient(90deg,var(--accent),var(--green));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;white-space:nowrap;}
+.badge{font-family:var(--mono);font-size:.65rem;background:var(--border);color:var(--accent);padding:.2rem .6rem;border-radius:20px;letter-spacing:.08em;}
+.topbar-right{margin-left:auto;display:flex;gap:.5rem;flex-wrap:wrap;}
+
+/* ── LAYOUT ── */
+.layout{display:grid;grid-template-columns:270px 1fr;min-height:calc(100vh - 42px);}
+@media(max-width:720px){.layout{grid-template-columns:1fr;}}
+
+/* ── SIDEBAR ── */
+.sidebar{background:var(--surface);border-right:1px solid var(--border);padding:1rem;overflow-y:auto;max-height:calc(100vh - 42px);position:sticky;top:42px;}
+.sidebar h2{font-size:.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:.6rem;font-family:var(--mono);}
+.part-btn{display:flex;align-items:center;gap:.6rem;width:100%;background:none;border:none;color:var(--muted);font-family:var(--sans);font-size:.82rem;padding:.5rem .6rem;border-radius:7px;cursor:pointer;text-align:left;margin-bottom:.2rem;transition:all .18s;}
+.part-btn:hover{background:var(--panel);color:var(--text);}
+.part-btn.active{background:var(--panel2);color:var(--accent);border:1px solid var(--border2);}
+.part-num{width:22px;height:22px;border-radius:50%;background:var(--border);font-family:var(--mono);font-size:.7rem;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-weight:700;}
+.part-btn.active .part-num{background:var(--accent);color:#000;}
+.part-btn.done .part-num{background:var(--green);color:#000;}
+.part-btn.done{color:var(--green);}
+
+.vlan-legend{margin-top:1.2rem;}
+.vlan-chip{display:flex;align-items:center;gap:.5rem;padding:.35rem .5rem;border-radius:6px;margin-bottom:.3rem;font-size:.78rem;cursor:pointer;border:1px solid transparent;transition:all .15s;}
+.vlan-chip:hover{border-color:var(--border2);}
+.vlan-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;}
+.vlan-id{font-family:var(--mono);font-size:.7rem;color:var(--muted);}
+
+/* ── MAIN ── */
+.main{display:flex;flex-direction:column;overflow:hidden;}
+
+/* ── TOPOLOGY SVG ── */
+.topo-wrap{background:var(--surface);border-bottom:1px solid var(--border);padding:1rem;overflow-x:auto;}
+.topo-wrap svg{display:block;margin:0 auto;}
+
+/* ── CONTENT ── */
+.content{flex:1;overflow-y:auto;padding:1.2rem;display:flex;flex-direction:column;gap:1rem;}
+
+/* ── STEP CARD ── */
+.step-card{background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden;}
+.step-header{display:flex;align-items:center;gap:.7rem;padding:.75rem 1.1rem;background:var(--panel2);border-bottom:1px solid var(--border);}
+.step-header h3{font-size:.92rem;font-weight:700;}
+.step-icon{font-size:1.1rem;}
+.step-body{padding:1rem 1.1rem;}
+.step-body p,.step-body li{font-size:.86rem;line-height:1.7;color:#b0c8e0;}
+.step-body ul{padding-left:1.1rem;margin:.4rem 0;}
+
+/* ── TERMINAL ── */
+.term-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:.8rem;margin-top:.8rem;}
+.term-box{background:#050c1a;border:1px solid var(--border);border-radius:10px;overflow:hidden;}
+.term-box .th{background:var(--border);padding:.4rem .8rem;font-family:var(--mono);font-size:.75rem;color:var(--accent);font-weight:700;display:flex;align-items:center;gap:.4rem;}
+.term-body{height:220px;overflow-y:auto;padding:.7rem .9rem;font-family:var(--mono);font-size:.75rem;line-height:1.65;}
+.tp{color:var(--green);} .tc{color:var(--accent);} .ts{color:var(--yellow);}
+.te{color:var(--red);} .tm{color:var(--muted);} .tv{color:var(--purple);}
+
+/* ── STEP CONTROLS ── */
+.step-controls{display:flex;flex-wrap:wrap;gap:.5rem;padding:.8rem 1.1rem;border-top:1px solid var(--border);}
+.sbtn{background:var(--surface);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:.72rem;padding:.4rem .85rem;border-radius:6px;cursor:pointer;transition:all .18s;white-space:nowrap;}
+.sbtn:hover:not(:disabled){border-color:var(--accent);color:var(--accent);}
+.sbtn.active{background:var(--accent);color:#000;border-color:var(--accent);font-weight:700;}
+.sbtn:disabled{opacity:.3;cursor:not-allowed;}
+.sbtn.run{background:var(--green);color:#000;border-color:var(--green);font-weight:700;}
+.sbtn.reset-btn{color:var(--accent2);border-color:var(--accent2);}
+.sbtn.reset-btn:hover{background:var(--accent2);color:#000;}
+
+/* ── STATUS BAR ── */
+.status-bar{display:flex;align-items:center;gap:.7rem;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:.55rem .9rem;font-family:var(--mono);font-size:.76rem;}
+.sdot{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+.sdot.idle{background:var(--muted);}
+.sdot.go{background:var(--yellow);animation:pulse 1s infinite;}
+.sdot.up{background:var(--green);}
+.sdot.err{background:var(--red);}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ── VLAN TABLE ── */
+.vtable{width:100%;border-collapse:collapse;font-size:.82rem;margin:.5rem 0;}
+.vtable th{background:var(--border);color:var(--accent);padding:.45rem .7rem;text-align:left;font-family:var(--mono);font-size:.74rem;}
+.vtable td{padding:.45rem .7rem;border-bottom:1px solid var(--border);}
+.vtable tr:last-child td{border-bottom:none;}
+.vcolor{width:12px;height:12px;border-radius:3px;display:inline-block;margin-right:.4rem;vertical-align:middle;}
+
+/* ── PORT CHANNEL TABLE ── */
+.pct{width:100%;border-collapse:collapse;font-size:.82rem;margin:.5rem 0;}
+.pct th{background:var(--border);color:var(--yellow);padding:.45rem .7rem;text-align:left;font-family:var(--mono);font-size:.74rem;}
+.pct td{padding:.45rem .7rem;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:.76rem;}
+.pct tr:last-child td{border-bottom:none;}
+.flag-su{color:var(--green);font-weight:700;}
+.flag-sd{color:var(--red);font-weight:700;}
+
+/* ── MISC ── */
+.row{display:flex;gap:.7rem;flex-wrap:wrap;align-items:center;}
+.tag{display:inline-block;font-family:var(--mono);font-size:.65rem;padding:.15rem .5rem;border-radius:4px;font-weight:700;}
+.tag.cisco{background:#1c4faa22;color:#60a5fa;border:1px solid #1c4faa55;}
+.tag.ieee{background:#0d6b3a22;color:var(--green);border:1px solid #0d6b3a55;}
+.tag.static{background:#6b3a0d22;color:var(--yellow);border:1px solid #6b3a0d55;}
+.tag.vlan{font-size:.62rem;padding:.1rem .4rem;border-radius:3px;}
+
+.info-box{background:var(--panel2);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:.7rem .9rem;font-size:.83rem;color:#b0c8e0;line-height:1.65;margin:.5rem 0;}
+.warn-box{background:#ff6b3512;border-left:3px solid var(--accent2);border-radius:0 8px 8px 0;padding:.7rem .9rem;font-size:.83rem;color:#f0b090;line-height:1.65;margin:.5rem 0;}
+
+code{background:#060c1a;color:var(--accent);padding:.1rem .35rem;border-radius:4px;font-family:var(--mono);font-size:.82em;}
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <h1>⚡ EtherChannel + VLAN Simulator</h1>
+  <span class="badge">SRWE Module 6 · Packet Tracer</span>
+  <span class="badge" style="color:var(--green)">3 Switches · 3 Port-Channels · 5 VLANs</span>
+  <div class="topbar-right">
+    <button class="sbtn reset-btn" onclick="fullReset()">↺ Full Reset</button>
+  </div>
+</div>
+
+<div class="layout">
+<!-- SIDEBAR -->
+<div class="sidebar">
+  <h2>Parts</h2>
+  <button class="part-btn active" id="pb0" onclick="showPart(0)"><span class="part-num">1</span>Basic Setup & VLANs</button>
+  <button class="part-btn" id="pb1" onclick="showPart(1)"><span class="part-num">2</span>PAgP — Po1 (S1↔S3)</button>
+  <button class="part-btn" id="pb2" onclick="showPart(2)"><span class="part-num">3</span>LACP Active — Po2 (S1↔S2)</button>
+  <button class="part-btn" id="pb3" onclick="showPart(3)"><span class="part-num">4</span>LACP Passive — Po3 (S2↔S3)</button>
+  <button class="part-btn" id="pb4" onclick="showPart(4)"><span class="part-num">5</span>Verify & STP</button>
+
+  <div class="vlan-legend">
+    <h2 style="margin-top:1rem">VLAN Legend</h2>
+    <div class="vlan-chip"><div class="vlan-dot" style="background:#00d4ff"></div><span>VLAN 1</span><span class="vlan-id">Native/Default</span></div>
+    <div class="vlan-chip"><div class="vlan-dot" style="background:#b97cff"></div><span>VLAN 10</span><span class="vlan-id">Management</span></div>
+    <div class="vlan-chip"><div class="vlan-dot" style="background:#00ffaa"></div><span>VLAN 20</span><span class="vlan-id">IT Dept</span></div>
+    <div class="vlan-chip"><div class="vlan-dot" style="background:#ffd166"></div><span>VLAN 30</span><span class="vlan-id">Assistant Dept</span></div>
+    <div class="vlan-chip"><div class="vlan-dot" style="background:#ff6b35"></div><span>VLAN 40</span><span class="vlan-id">HR Dept</span></div>
+    <div class="vlan-chip"><div class="vlan-dot" style="background:#ff4d6d"></div><span>VLAN 50</span><span class="vlan-id">Finance</span></div>
+  </div>
+
+  <div style="margin-top:1.2rem">
+    <h2>Port-Channel Status</h2>
+    <div id="pc-status" style="font-family:var(--mono);font-size:.74rem;margin-top:.4rem;line-height:2;">
+      <div>Po1: <span style="color:var(--muted)">-- not configured --</span></div>
+      <div>Po2: <span style="color:var(--muted)">-- not configured --</span></div>
+      <div>Po3: <span style="color:var(--muted)">-- not configured --</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+  <!-- TOPOLOGY -->
+  <div class="topo-wrap">
+    <svg id="topo" viewBox="0 0 760 180" width="760" height="180" xmlns="http://www.w3.org/2000/svg">
+      <!-- S1 -->
+      <rect x="20" y="60" width="130" height="60" rx="10" fill="#151f35" stroke="#1e3050" stroke-width="1.5"/>
+      <text x="85" y="85" text-anchor="middle" fill="#00d4ff" font-family="JetBrains Mono" font-size="13" font-weight="bold">S1</text>
+      <text x="85" y="100" text-anchor="middle" fill="#5a7a9a" font-family="JetBrains Mono" font-size="8">2960</text>
+      <!-- S2 -->
+      <rect x="310" y="10" width="130" height="60" rx="10" fill="#151f35" stroke="#1e3050" stroke-width="1.5"/>
+      <text x="375" y="35" text-anchor="middle" fill="#00d4ff" font-family="JetBrains Mono" font-size="13" font-weight="bold">S2</text>
+      <text x="375" y="50" text-anchor="middle" fill="#5a7a9a" font-family="JetBrains Mono" font-size="8">2960</text>
+      <!-- S3 -->
+      <rect x="310" y="110" width="130" height="60" rx="10" fill="#151f35" stroke="#1e3050" stroke-width="1.5"/>
+      <text x="375" y="135" text-anchor="middle" fill="#00d4ff" font-family="JetBrains Mono" font-size="13" font-weight="bold">S3</text>
+      <text x="375" y="150" text-anchor="middle" fill="#5a7a9a" font-family="JetBrains Mono" font-size="8">2960</text>
+
+      <!-- Po1: S1–S3 F0/21-22 -->
+      <line id="po1a" x1="150" y1="83" x2="310" y2="128" stroke="#1e3050" stroke-width="2.5"/>
+      <line id="po1b" x1="150" y1="97" x2="310" y2="142" stroke="#1e3050" stroke-width="2.5"/>
+      <text x="210" y="118" fill="#5a7a9a" font-family="JetBrains Mono" font-size="8" text-anchor="middle" id="po1-lbl">F0/21-22 (PAgP)</text>
+
+      <!-- Po2: S1–S2 G0/1-2 -->
+      <line id="po2a" x1="150" y1="75" x2="310" y2="33" stroke="#1e3050" stroke-width="2.5"/>
+      <line id="po2b" x1="150" y1="85" x2="310" y2="45" stroke="#1e3050" stroke-width="2.5"/>
+      <text x="210" y="52" fill="#5a7a9a" font-family="JetBrains Mono" font-size="8" text-anchor="middle" id="po2-lbl">G0/1-2 (LACP)</text>
+
+      <!-- Po3: S2–S3 F0/23-24 -->
+      <line id="po3a" x1="375" y1="70" x2="375" y2="110" stroke="#1e3050" stroke-width="2.5"/>
+      <line id="po3b" x1="387" y1="70" x2="387" y2="110" stroke="#1e3050" stroke-width="2.5"/>
+      <text x="430" y="95" fill="#5a7a9a" font-family="JetBrains Mono" font-size="8" text-anchor="middle" id="po3-lbl">F0/23-24</text>
+
+      <!-- VLAN traffic indicators (animated dots) -->
+      <circle id="v10dot" cx="-20" cy="-20" r="4" fill="#b97cff" opacity="0"/>
+      <circle id="v20dot" cx="-20" cy="-20" r="4" fill="#00ffaa" opacity="0"/>
+      <circle id="v30dot" cx="-20" cy="-20" r="4" fill="#ffd166" opacity="0"/>
+
+      <!-- Labels on links -->
+      <text id="po1-tag" x="210" y="130" fill="#1e3050" font-family="JetBrains Mono" font-size="7" text-anchor="middle"></text>
+      <text id="po2-tag" x="215" y="40" fill="#1e3050" font-family="JetBrains Mono" font-size="7" text-anchor="middle"></text>
+      <text id="po3-tag" x="430" y="105" fill="#1e3050" font-family="JetBrains Mono" font-size="7" text-anchor="middle"></text>
+    </svg>
+  </div>
+
+  <!-- CONTENT AREA -->
+  <div class="content" id="content-area"></div>
+</div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+//  DATA
+// ═══════════════════════════════════════════════
+const VLANS = [
+  { id:1,  name:'Default',           color:'#00d4ff' },
+  { id:10, name:'Management',        color:'#b97cff' },
+  { id:20, name:'ITDepartment',      color:'#00ffaa' },
+  { id:30, name:'AssistantDept',     color:'#ffd166' },
+  { id:40, name:'HRDepartment',      color:'#ff6b35' },
+  { id:50, name:'Finance',           color:'#ff4d6d' },
+];
+
+const PC_STATUS = { po1:'idle', po2:'idle', po3:'idle' };
+let partDone = [false,false,false,false,false];
+let currentPart = 0;
+
+// ═══════════════════════════════════════════════
+//  TOPOLOGY HELPERS
+// ═══════════════════════════════════════════════
+function setLink(ids, color, width=2.5) {
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if(el){ el.setAttribute('stroke', color); el.setAttribute('stroke-width', width); }
+  });
+}
+function setLinkLabel(id, txt, color='#5a7a9a') {
+  const el = document.getElementById(id);
+  if(el){ el.textContent = txt; el.setAttribute('fill', color); }
+}
+function updateTopoPC(pc, state) {
+  const map = {
+    po1: { lines:['po1a','po1b'], lbl:'po1-lbl', tag:'po1-tag', label:'F0/21-22 PAgP', proto:'PAgP' },
+    po2: { lines:['po2a','po2b'], lbl:'po2-lbl', tag:'po2-tag', label:'G0/1-2 LACP', proto:'LACP' },
+    po3: { lines:['po3a','po3b'], lbl:'po3-lbl', tag:'po3-tag', label:'F0/23-24 LACP', proto:'LACP' },
+  };
+  const m = map[pc];
+  const colors = { idle:'#1e3050', negotiating:'#ffd166', up:'#00ffaa', blocked:'#ff4d6d' };
+  setLink(m.lines, colors[state] || colors.idle, state==='up'?3:2.5);
+  if(state==='up') {
+    setLinkLabel(m.tag, `${m.label} ✔ SU`, '#00ffaa');
+  } else if(state==='negotiating') {
+    setLinkLabel(m.tag, 'Negotiating…', '#ffd166');
+  } else {
+    setLinkLabel(m.tag, '', '#5a7a9a');
+  }
+}
+function updateSidebarPC() {
+  const el = document.getElementById('pc-status');
+  const stateHTML = (k,label) => {
+    const s = PC_STATUS[k];
+    const cols = { idle:`color:var(--muted)`, negotiating:`color:var(--yellow)`, up:`color:var(--green)`, blocked:`color:var(--red)` };
+    const txt = { idle:'not configured', negotiating:'negotiating…', up:'✔ SU — in use', blocked:'✘ blocked (STP)' };
+    return `<div>${label}: <span style="${cols[s]}">${txt[s]||s}</span></div>`;
+  };
+  el.innerHTML = updateSidebarPC._lbl
+    ? [['po1','Po1'],['po2','Po2'],['po3','Po3']].map(([k,l])=>stateHTML(k,l)).join('')
+    : [['po1','Po1'],['po2','Po2'],['po3','Po3']].map(([k,l])=>stateHTML(k,l)).join('');
+  updateSidebarPC._lbl = true;
+}
+updateSidebarPC._lbl = false;
+
+// ═══════════════════════════════════════════════
+//  TERMINAL BUILDER
+// ═══════════════════════════════════════════════
+function mkTerm(id, label) {
+  return `<div class="term-box"><div class="th">🖥 ${label}</div><div class="term-body" id="${id}"><div class="tm">-- terminal ready --</div></div></div>`;
+}
+function termLine(id, text, cls='tc') {
+  const t = document.getElementById(id);
+  if(!t) return;
+  const d = document.createElement('div');
+  d.className = cls;
+  d.textContent = text;
+  t.appendChild(d);
+  t.scrollTop = t.scrollHeight;
+}
+function termLines(id, lines) {
+  lines.forEach(([txt, cls])=>termLine(id, txt, cls||'tc'));
+}
+
+// ═══════════════════════════════════════════════
+//  STATUS BAR
+// ═══════════════════════════════════════════════
+function mkStatus(id) {
+  return `<div class="status-bar"><div class="sdot idle" id="${id}-dot"></div><span id="${id}-txt" style="color:var(--muted)">Ready. Click a step to begin.</span></div>`;
+}
+function setStatus(id, state, msg) {
+  const d = document.getElementById(id+'-dot');
+  const t = document.getElementById(id+'-txt');
+  if(d){ d.className='sdot '+state; }
+  if(t){ t.textContent=msg; t.style.color = state==='up'?'var(--green)':state==='go'?'var(--yellow)':state==='err'?'var(--red)':'var(--muted)'; }
+}
+
+// ═══════════════════════════════════════════════
+//  PART RENDERER
+// ═══════════════════════════════════════════════
+function showPart(idx) {
+  currentPart = idx;
+  document.querySelectorAll('.part-btn').forEach((b,i)=>b.classList.toggle('active',i===idx));
+  const ca = document.getElementById('content-area');
+  ca.innerHTML = '';
+  [renderPart0, renderPart1, renderPart2, renderPart3, renderPart4][idx](ca);
+}
+
+// ─────────────────────────────────────────────
+//  PART 0 — Basic Setup & VLANs
+// ─────────────────────────────────────────────
+function renderPart0(ca) {
+  ca.innerHTML = `
+  <div class="step-card">
+    <div class="step-header"><span class="step-icon">🏗️</span><h3>Part 1 — Basic Switch Settings & VLAN Configuration</h3></div>
+    <div class="step-body">
+      <p>Before configuring EtherChannel, set up hostnames and create VLANs on all three switches. All trunk links must carry the same VLANs.</p>
+      <div class="warn-box">⚠️ Shut down ports before adding them to a channel group. Re-enable after configuring the channel.</div>
+
+      <table class="vtable" style="margin-top:.8rem">
+        <tr><th>VLAN ID</th><th>Name</th><th>Color</th><th>Access Ports (example)</th></tr>
+        <tr><td>1</td><td>Default</td><td><div class="vcolor" style="background:#00d4ff;display:inline-block"></div>Native</td><td>—</td></tr>
+        <tr><td>10</td><td>Management</td><td><div class="vcolor" style="background:#b97cff;display:inline-block"></div></td><td>Fa0/1-5</td></tr>
+        <tr><td>20</td><td>ITDepartment</td><td><div class="vcolor" style="background:#00ffaa;display:inline-block"></div></td><td>Fa0/6-10</td></tr>
+        <tr><td>30</td><td>AssistantDept</td><td><div class="vcolor" style="background:#ffd166;display:inline-block"></div></td><td>Fa0/11-15</td></tr>
+        <tr><td>40</td><td>HRDepartment</td><td><div class="vcolor" style="background:#ff6b35;display:inline-block"></div></td><td>Fa0/16-18</td></tr>
+        <tr><td>50</td><td>Finance</td><td><div class="vcolor" style="background:#ff4d6d;display:inline-block"></div></td><td>Fa0/19-20</td></tr>
+      </table>
+
+      <div class="info-box">All EtherChannel trunk links will carry VLANs <strong>1,10,20,30,40,50</strong>. Native VLAN = 1 on all trunks.</div>
+    </div>
+    ${mkStatus('p0')}
+    <div class="step-controls" id="p0-steps"></div>
+  </div>
+  <div class="step-card">
+    <div class="step-header"><span class="step-icon">💻</span><h3>Step-by-Step Terminals</h3></div>
+    <div class="term-grid">
+      ${mkTerm('t0-s1','Switch S1')}
+      ${mkTerm('t0-s2','Switch S2')}
+      ${mkTerm('t0-s3','Switch S3')}
+    </div>
+  </div>`;
+
+  const steps0 = [
+    { label:'Hostnames', fn: ()=>{
+      [['t0-s1',['Switch(config)# hostname S1','S1(config)# ']],
+       ['t0-s2',['Switch(config)# hostname S2','S2(config)# ']],
+       ['t0-s3',['Switch(config)# hostname S3','S3(config)# ']]].forEach(([id,ls])=>ls.forEach(l=>termLine(id,l,'tc')));
+      setStatus('p0','go','Hostnames assigned to S1, S2, S3.');
+    }},
+    { label:'Create VLANs', fn: ()=>{
+      const vlines = [
+        ['S1(config)# vlan 10','tc'],['S1(config-vlan)# name Management','tv'],
+        ['S1(config-vlan)# vlan 20','tc'],['S1(config-vlan)# name ITDepartment','tv'],
+        ['S1(config-vlan)# vlan 30','tc'],['S1(config-vlan)# name AssistantDept','tv'],
+        ['S1(config-vlan)# vlan 40','tc'],['S1(config-vlan)# name HRDepartment','tv'],
+        ['S1(config-vlan)# vlan 50','tc'],['S1(config-vlan)# name Finance','tv'],
+        ['S1(config-vlan)# exit','tm'],
+      ];
+      termLines('t0-s1', vlines);
+      termLines('t0-s2', vlines.map(([t,c])=>[t.replace('S1','S2'),c]));
+      termLines('t0-s3', vlines.map(([t,c])=>[t.replace('S1','S3'),c]));
+      setStatus('p0','go','VLANs 10,20,30,40,50 created on all switches.');
+    }},
+    { label:'Trunk Uplinks', fn: ()=>{
+      const tl = [
+        ['S1(config)# interface range f0/21-22','tc'],
+        ['S1(config-if-range)# switchport mode trunk','tc'],
+        ['S1(config-if-range)# switchport trunk native vlan 1','tc'],
+        ['S1(config-if-range)# interface range g0/1-2','tc'],
+        ['S1(config-if-range)# switchport mode trunk','tc'],
+        ['S1(config-if-range)# end','tm'],
+      ];
+      termLines('t0-s1', tl);
+      termLines('t0-s2', [
+        ['S2(config)# interface range g0/1-2','tc'],
+        ['S2(config-if-range)# switchport mode trunk','tc'],
+        ['S2(config-if-range)# interface range f0/23-24','tc'],
+        ['S2(config-if-range)# switchport mode trunk','tc'],
+        ['S2(config-if-range)# end','tm'],
+      ]);
+      termLines('t0-s3', [
+        ['S3(config)# interface range f0/21-22','tc'],
+        ['S3(config-if-range)# switchport mode trunk','tc'],
+        ['S3(config-if-range)# interface range f0/23-24','tc'],
+        ['S3(config-if-range)# switchport mode trunk','tc'],
+        ['S3(config-if-range)# end','tm'],
+      ]);
+      setStatus('p0','up','✔ All uplink ports set to trunk mode. Ready for EtherChannel.');
+      partDone[0]=true;
+      document.getElementById('pb0').classList.add('done');
+    }},
+  ];
+  buildSteps('p0-steps', steps0);
+}
+
+// ─────────────────────────────────────────────
+//  PART 1 — PAgP Po1 S1↔S3
+// ─────────────────────────────────────────────
+function renderPart1(ca) {
+  ca.innerHTML = `
+  <div class="step-card">
+    <div class="step-header"><span class="step-icon">🔗</span><h3>Part 2 — Port Channel 1 · PAgP · S1 ↔ S3 · F0/21-22</h3><span class="tag cisco" style="margin-left:auto">Cisco PAgP</span></div>
+    <div class="step-body">
+      <div class="row" style="margin-bottom:.6rem">
+        <span>Protocol:</span><strong style="color:#60a5fa">PAgP</strong>
+        <span style="margin-left:.5rem">Ports:</span><code>F0/21, F0/22</code>
+        <span style="margin-left:.5rem">Mode:</span><code>desirable ↔ desirable</code>
+      </div>
+      <div class="info-box">PAgP <strong>desirable</strong> actively initiates negotiation. Both sides as desirable = channel forms. The trunk will carry VLANs 1,10,20,30,40,50.</div>
+      <p>Channel group numbers are <em>local to each switch</em> — S1 and S3 both use group 1, but this is coincidental.</p>
+    </div>
+    ${mkStatus('p1')}
+    <div class="step-controls" id="p1-steps"></div>
+  </div>
+  <div class="step-card">
+    <div class="step-header"><span class="step-icon">💻</span><h3>Terminals</h3></div>
+    <div class="term-grid">
+      ${mkTerm('t1-s1','Switch S1')}
+      ${mkTerm('t1-s3','Switch S3')}
+    </div>
+  </div>`;
+
+  const allowed = '1,10,20,30,40,50';
+  const steps1 = [
+    { label:'Shutdown ports', fn:()=>{
+      termLines('t1-s1',[['S1(config)# interface range f0/21-22','tc'],['S1(config-if-range)# shutdown','te']]);
+      termLines('t1-s3',[['S3(config)# interface range f0/21-22','tc'],['S3(config-if-range)# shutdown','te']]);
+      setStatus('p1','go','Ports shut down before channel-group config.');
+    }},
+    { label:'channel-group desirable', fn:()=>{
+      termLines('t1-s1',[
+        ['S1(config-if-range)# channel-group 1 mode desirable','tc'],
+        ['Creating a port-channel interface Port-channel 1','ts'],
+      ]);
+      termLines('t1-s3',[
+        ['S3(config-if-range)# channel-group 1 mode desirable','tc'],
+        ['Creating a port-channel interface Port-channel 1','ts'],
+      ]);
+      PC_STATUS.po1='negotiating'; updateTopoPC('po1','negotiating'); updateSidebarPC();
+      setStatus('p1','go','PAgP packets being exchanged… negotiating channel.');
+      setTimeout(()=>{
+        PC_STATUS.po1='up'; updateTopoPC('po1','up'); updateSidebarPC();
+        setStatus('p1','up','✔ Po1 formed via PAgP!');
+      },1800);
+    }},
+    { label:'no shutdown', fn:()=>{
+      termLines('t1-s1',[['S1(config-if-range)# no shutdown','tp']]);
+      termLines('t1-s3',[['S3(config-if-range)# no shutdown','tp']]);
+      setStatus('p1','go','Bringing ports back up…');
+    }},
+    { label:'Configure Po1 trunk', fn:()=>{
+      termLines('t1-s1',[
+        ['S1(config)# interface port-channel 1','tc'],
+        ['S1(config-if)# switchport mode trunk','tc'],
+        [`S1(config-if)# switchport trunk native vlan 1`,'tc'],
+        [`S1(config-if)# switchport trunk allowed vlan ${allowed}`,'tv'],
+        ['S1(config-if)# end','tm'],
+      ]);
+      termLines('t1-s3',[
+        ['S3(config)# interface port-channel 1','tc'],
+        ['S3(config-if)# switchport mode trunk','tc'],
+        [`S3(config-if)# switchport trunk native vlan 1`,'tc'],
+        [`S3(config-if)# switchport trunk allowed vlan ${allowed}`,'tv'],
+        ['S3(config-if)# end','tm'],
+      ]);
+      setStatus('p1','up',`✔ Po1 trunk configured — VLANs ${allowed} allowed.`);
+      partDone[1]=true; document.getElementById('pb1').classList.add('done');
+    }},
+    { label:'Verify (show)', fn:()=>{
+      termLines('t1-s1',[
+        ['S1# show etherchannel summary','tp'],
+        ['Flags:  D-down  P-in port-channel  S-Layer2  U-in use','tm'],
+        ['Group  Port-channel  Protocol  Ports','tm'],
+        ['1      Po1(SU)       PAgP      F0/21(P)  F0/22(P)','ts'],
+        ['','tm'],
+        ['S1# show interfaces trunk','tp'],
+        ['Port    Mode    Encap    Status    Native vlan','tm'],
+        [`Po1     on      802.1q   trunking  1`,'ts'],
+        [`Allowed VLANs: ${allowed}`,'tv'],
+      ]);
+      termLines('t1-s3',[
+        ['S3# show etherchannel summary','tp'],
+        ['1      Po1(SU)       PAgP      F0/21(P)  F0/22(P)','ts'],
+        [`Allowed VLANs: ${allowed}`,'tv'],
+      ]);
+      setStatus('p1','up','Po1 verified — SU flags confirmed, all VLANs trunked.');
+    }},
+  ];
+  buildSteps('p1-steps', steps1);
+}
+
+// ─────────────────────────────────────────────
+//  PART 2 — LACP Active Po2 S1↔S2
+// ─────────────────────────────────────────────
+function renderPart2(ca) {
+  ca.innerHTML = `
+  <div class="step-card">
+    <div class="step-header"><span class="step-icon">🌐</span><h3>Part 3 — Port Channel 2 · LACP Active · S1 ↔ S2 · G0/1-2</h3><span class="tag ieee" style="margin-left:auto">IEEE 802.3ad</span></div>
+    <div class="step-body">
+      <div class="row" style="margin-bottom:.6rem">
+        <span>Protocol:</span><strong style="color:var(--green)">LACP</strong>
+        <span style="margin-left:.5rem">Ports:</span><code>G0/1, G0/2</code>
+        <span style="margin-left:.5rem">Mode:</span><code>active ↔ active</code>
+      </div>
+      <div class="info-box">LACP <strong>active</strong> mode = initiates negotiation. Both sides active = channel forms. Using G0/1-2 means this is a <strong>Gigabit EtherChannel</strong> — 2 Gbps aggregate.</div>
+      <p>S1 uses <code>channel-group 2</code> (already used group 1 for PAgP). S2 also uses group 2.</p>
+    </div>
+    ${mkStatus('p2')}
+    <div class="step-controls" id="p2-steps"></div>
+  </div>
+  <div class="step-card">
+    <div class="step-header"><span class="step-icon">💻</span><h3>Terminals</h3></div>
+    <div class="term-grid">
+      ${mkTerm('t2-s1','Switch S1')}
+      ${mkTerm('t2-s2','Switch S2')}
+    </div>
+  </div>`;
+
+  const allowed = '1,10,20,30,40,50';
+  const steps2 = [
+    { label:'Shutdown ports', fn:()=>{
+      termLines('t2-s1',[['S1(config)# interface range g0/1-2','tc'],['S1(config-if-range)# shutdown','te']]);
+      termLines('t2-s2',[['S2(config)# interface range g0/1-2','tc'],['S2(config-if-range)# shutdown','te']]);
+      setStatus('p2','go','GigabitEthernet ports shut down.');
+    }},
+    { label:'channel-group active', fn:()=>{
+      termLines('t2-s1',[
+        ['S1(config-if-range)# channel-group 2 mode active','tc'],
+        ['Creating a port-channel interface Port-channel 2','ts'],
+      ]);
+      termLines('t2-s2',[
+        ['S2(config-if-range)# channel-group 2 mode active','tc'],
+        ['Creating a port-channel interface Port-channel 2','ts'],
+      ]);
+      PC_STATUS.po2='negotiating'; updateTopoPC('po2','negotiating'); updateSidebarPC();
+      setStatus('p2','go','LACP packets being exchanged…');
+      setTimeout(()=>{ PC_STATUS.po2='up'; updateTopoPC('po2','up'); updateSidebarPC(); setStatus('p2','up','✔ Po2 formed via LACP!'); },1800);
+    }},
+    { label:'no shutdown', fn:()=>{
+      termLines('t2-s1',[['S1(config-if-range)# no shutdown','tp']]);
+      termLines('t2-s2',[['S2(config-if-range)# no shutdown','tp']]);
+      setStatus('p2','go','Bringing Gigabit ports back up…');
+    }},
+    { label:'Configure Po2 trunk', fn:()=>{
+      termLines('t2-s1',[
+        ['S1(config-if-range)# interface port-channel 2','tc'],
+        ['S1(config-if)# switchport mode trunk','tc'],
+        [`S1(config-if)# switchport trunk native vlan 1`,'tc'],
+        [`S1(config-if)# switchport trunk allowed vlan ${allowed}`,'tv'],
+        ['S1(config-if)# end','tm'],
+      ]);
+      termLines('t2-s2',[
+        ['S2(config-if-range)# interface port-channel 2','tc'],
+        ['S2(config-if)# switchport mode trunk','tc'],
+        [`S2(config-if)# switchport trunk native vlan 1`,'tc'],
+        [`S2(config-if)# switchport trunk allowed vlan ${allowed}`,'tv'],
+        ['S2(config-if)# end','tm'],
+      ]);
+      setStatus('p2','up',`✔ Po2 trunk active — Gigabit EtherChannel with VLANs ${allowed}.`);
+      partDone[2]=true; document.getElementById('pb2').classList.add('done');
+    }},
+    { label:'Verify (show)', fn:()=>{
+      termLines('t2-s1',[
+        ['S1# show etherchannel summary','tp'],
+        ['Group  Port-channel  Protocol  Ports','tm'],
+        ['1      Po1(SU)       PAgP      F0/21(P)  F0/22(P)','ts'],
+        ['2      Po2(SU)       LACP      G0/1(P)   G0/2(P)','ts'],
+        [`Allowed VLANs on Po2: ${allowed}`,'tv'],
+      ]);
+      termLines('t2-s2',[
+        ['S2# show etherchannel summary','tp'],
+        ['2      Po2(SU)       LACP      G0/1(P)   G0/2(P)','ts'],
+        [`Allowed VLANs: ${allowed}`,'tv'],
+      ]);
+      setStatus('p2','up','Po2 LACP verified — SU on Gigabit ports.');
+    }},
+  ];
+  buildSteps('p2-steps', steps2);
+}
+
+// ─────────────────────────────────────────────
+//  PART 3 — LACP Passive Po3 S2↔S3
+// ─────────────────────────────────────────────
+function renderPart3(ca) {
+  ca.innerHTML = `
+  <div class="step-card">
+    <div class="step-header"><span class="step-icon">🔄</span><h3>Part 4 — Port Channel 3 · LACP Passive/Active · S2 ↔ S3 · F0/23-24</h3><span class="tag ieee" style="margin-left:auto">IEEE 802.3ad</span></div>
+    <div class="step-body">
+      <div class="row" style="margin-bottom:.6rem">
+        <span>Protocol:</span><strong style="color:var(--green)">LACP</strong>
+        <span style="margin-left:.5rem">Ports:</span><code>F0/23, F0/24</code>
+        <span style="margin-left:.5rem">Mode:</span><code>S2=passive ↔ S3=active</code>
+      </div>
+      <div class="info-box">S2 uses <code>passive</code> (responds only) and S3 uses <code>active</code> (initiates). One active side is enough — channel forms. This is the "negotiated LACP" scenario from the Packet Tracer lab.</div>
+    </div>
+    ${mkStatus('p3')}
+    <div class="step-controls" id="p3-steps"></div>
+  </div>
+  <div class="step-card">
+    <div class="step-header"><span class="step-icon">💻</span><h3>Terminals</h3></div>
+    <div class="term-grid">
+      ${mkTerm('t3-s2','Switch S2')}
+      ${mkTerm('t3-s3','Switch S3')}
+    </div>
+  </div>`;
+
+  const allowed = '1,10,20,30,40,50';
+  const steps3 = [
+    { label:'Shutdown ports', fn:()=>{
+      termLines('t3-s2',[['S2(config)# interface range f0/23-24','tc'],['S2(config-if-range)# shutdown','te']]);
+      termLines('t3-s3',[['S3(config)# interface range f0/23-24','tc'],['S3(config-if-range)# shutdown','te']]);
+      setStatus('p3','go','Ports F0/23-24 shut down on S2 and S3.');
+    }},
+    { label:'S2: mode passive', fn:()=>{
+      termLines('t3-s2',[
+        ['S2(config-if-range)# channel-group 3 mode passive','tc'],
+        ['Creating a port-channel interface Port-channel 3','ts'],
+        ['  → S2 will wait for LACP from other side','tm'],
+      ]);
+      setStatus('p3','go','S2 set to LACP passive — waiting for S3.');
+    }},
+    { label:'S3: mode active', fn:()=>{
+      termLines('t3-s3',[
+        ['S3(config-if-range)# channel-group 3 mode active','tc'],
+        ['Creating a port-channel interface Port-channel 3','ts'],
+        ['  → S3 actively sending LACP packets to S2','tm'],
+      ]);
+      PC_STATUS.po3='negotiating'; updateTopoPC('po3','negotiating'); updateSidebarPC();
+      setStatus('p3','go','LACP negotiation — S3 active → S2 passive…');
+      setTimeout(()=>{ PC_STATUS.po3='up'; updateTopoPC('po3','up'); updateSidebarPC(); setStatus('p3','up','✔ Po3 formed — active+passive = success!'); },1800);
+    }},
+    { label:'no shutdown', fn:()=>{
+      termLines('t3-s2',[['S2(config-if-range)# no shutdown','tp']]);
+      termLines('t3-s3',[['S3(config-if-range)# no shutdown','tp']]);
+    }},
+    { label:'Configure Po3 trunk', fn:()=>{
+      termLines('t3-s2',[
+        ['S2(config)# interface port-channel 3','tc'],
+        ['S2(config-if)# switchport mode trunk','tc'],
+        [`S2(config-if)# switchport trunk native vlan 1`,'tc'],
+        [`S2(config-if)# switchport trunk allowed vlan ${allowed}`,'tv'],
+        ['S2(config-if)# end','tm'],
+      ]);
+      termLines('t3-s3',[
+        ['S3(config)# interface port-channel 3','tc'],
+        ['S3(config-if)# switchport mode trunk','tc'],
+        [`S3(config-if)# switchport trunk native vlan 1`,'tc'],
+        [`S3(config-if)# switchport trunk allowed vlan ${allowed}`,'tv'],
+        ['S3(config-if)# end','tm'],
+      ]);
+      setStatus('p3','up',`✔ Po3 trunk active — all VLANs ${allowed} allowed.`);
+      partDone[3]=true; document.getElementById('pb3').classList.add('done');
+    }},
+  ];
+  buildSteps('p3-steps', steps3);
+}
+
+// ─────────────────────────────────────────────
+//  PART 4 — Verify & STP
+// ─────────────────────────────────────────────
+function renderPart4(ca) {
+  ca.innerHTML = `
+  <div class="step-card">
+    <div class="step-header"><span class="step-icon">🔍</span><h3>Part 5 — Verify All Port Channels & Fix STP Blocking</h3></div>
+    <div class="step-body">
+      <p>With all three port-channels configured, run verification commands and fix any STP-blocked links. Set S1 as the STP root for all VLANs.</p>
+      <div class="warn-box">⚠️ STP may block Po2 (Gigabit links) to prevent loops. Fix by making S1 the primary root bridge.</div>
+    </div>
+    ${mkStatus('p4')}
+    <div class="step-controls" id="p4-steps"></div>
+  </div>
+  <div class="step-card">
+    <div class="step-header"><span class="step-icon">📊</span><h3>Summary Table</h3></div>
+    <div class="step-body">
+      <table class="pct">
+        <tr><th>Port-Channel</th><th>Switches</th><th>Ports</th><th>Protocol</th><th>VLANs</th><th>Status</th></tr>
+        <tr>
+          <td>Po1</td><td>S1 ↔ S3</td><td>F0/21-22</td><td><span class="tag cisco">PAgP desirable</span></td>
+          <td><span style="color:var(--purple)">1,10,20,30,40,50</span></td>
+          <td id="sum-po1" class="flag-sd">pending</td>
+        </tr>
+        <tr>
+          <td>Po2</td><td>S1 ↔ S2</td><td>G0/1-2</td><td><span class="tag ieee">LACP active</span></td>
+          <td><span style="color:var(--purple)">1,10,20,30,40,50</span></td>
+          <td id="sum-po2" class="flag-sd">pending</td>
+        </tr>
+        <tr>
+          <td>Po3</td><td>S2 ↔ S3</td><td>F0/23-24</td><td><span class="tag ieee">LACP active/passive</span></td>
+          <td><span style="color:var(--purple)">1,10,20,30,40,50</span></td>
+          <td id="sum-po3" class="flag-sd">pending</td>
+        </tr>
+      </table>
+    </div>
+  </div>
+  <div class="step-card">
+    <div class="step-header"><span class="step-icon">💻</span><h3>S1 Terminal</h3></div>
+    <div class="term-grid">
+      ${mkTerm('t4-s1','Switch S1')}
+    </div>
+  </div>`;
+
+  const steps4 = [
+    { label:'show etherchannel summary', fn:()=>{
+      termLines('t4-s1',[
+        ['S1# show etherchannel summary','tp'],
+        ['Flags: D-down P-bundled S-Layer2 U-in-use','tm'],
+        ['Group  Port-channel  Protocol  Ports','tm'],
+        ['1      Po1(SU)       PAgP      F0/21(P)  F0/22(P)','ts'],
+        ['2      Po2(SU)       LACP      G0/1(P)   G0/2(P)','ts'],
+        ['','tm'],
+      ]);
+      ['po1','po2','po3'].forEach(p=>{
+        const el = document.getElementById('sum-'+p);
+        if(el && PC_STATUS[p]==='up'){ el.textContent='SU ✔'; el.className='flag-su'; }
+      });
+      setStatus('p4','go','EtherChannel summary shown — checking STP status.');
+    }},
+    { label:'show spanning-tree active', fn:()=>{
+      termLines('t4-s1',[
+        ['S1# show spanning-tree active','tp'],
+        ['VLAN0001','tm'],
+        ['  Root ID  Priority 32769','tm'],
+        ['  Interface  Role  Sts  Cost     Type','tm'],
+        ['  Po1        Root  FWD  9        Shr','ts'],
+        ['  Po2        Altn  BLK  3        Shr   ← BLOCKED!','te'],
+      ]);
+      setStatus('p4','err','⚠️ Po2 blocked by STP! Gigabit EtherChannel not forwarding.');
+    }},
+    { label:'Fix: S1 as Root Bridge', fn:()=>{
+      termLines('t4-s1',[
+        ['','tm'],
+        ['! Fix: make S1 root bridge for all VLANs','tm'],
+        ['S1(config)# spanning-tree vlan 1,10,20,30,40,50 root primary','tc'],
+        ['S1(config)# end','tm'],
+        ['! Waiting for STP to reconverge…','tm'],
+      ]);
+      setStatus('p4','go','STP reconverging… S1 is now root for all VLANs.');
+      setTimeout(()=>{
+        termLines('t4-s1',[
+          ['S1# show spanning-tree active','tp'],
+          ['VLAN0001 / VLAN0010 / VLAN0020 / VLAN0030 / VLAN0040 / VLAN0050','tm'],
+          ['  This bridge is the root','ts'],
+          ['  Interface  Role  Sts  Cost  Type','tm'],
+          ['  Po1        Desg  FWD  9     Shr','ts'],
+          ['  Po2        Desg  FWD  3     Shr  ← Now FORWARDING ✔','tp'],
+        ]);
+        setStatus('p4','up','✔ All port-channels forwarding! S1 is root for VLANs 1,10,20,30,40,50.');
+        partDone[4]=true; document.getElementById('pb4').classList.add('done');
+        document.getElementById('sum-po3').textContent='SU ✔';
+        document.getElementById('sum-po3').className='flag-su';
+      },2200);
+    }},
+    { label:'Final: show interfaces trunk', fn:()=>{
+      termLines('t4-s1',[
+        ['S1# show interfaces trunk','tp'],
+        ['Port    Mode  Encap   Status    Native vlan','tm'],
+        ['Po1     on    802.1q  trunking  1','ts'],
+        ['Po2     on    802.1q  trunking  1','ts'],
+        ['','tm'],
+        ['Port        Vlans allowed on trunk','tm'],
+        ['Po1         1,10,20,30,40,50','tv'],
+        ['Po2         1,10,20,30,40,50','tv'],
+      ]);
+      setStatus('p4','up','All trunks verified — VLANs 1,10,20,30,40,50 flowing across all port-channels.');
+    }},
+  ];
+  buildSteps('p4-steps', steps4);
+}
+
+// ═══════════════════════════════════════════════
+//  STEP BUILDER
+// ═══════════════════════════════════════════════
+function buildSteps(containerId, steps) {
+  const c = document.getElementById(containerId);
+  if(!c) return;
+  c.innerHTML = '';
+  steps.forEach((s,i)=>{
+    const btn = document.createElement('button');
+    btn.className = 'sbtn';
+    btn.textContent = `${i+1}. ${s.label}`;
+    btn.onclick = ()=>{
+      document.querySelectorAll(`#${containerId} .sbtn`).forEach((b,j)=>b.classList.toggle('active',j===i));
+      s.fn();
+    };
+    c.appendChild(btn);
+  });
+  // run all button
+  const runBtn = document.createElement('button');
+  runBtn.className = 'sbtn run';
+  runBtn.textContent = '▶ Run All';
+  runBtn.style.marginLeft='auto';
+  runBtn.onclick = ()=>{
+    let delay=0;
+    steps.forEach((s,i)=>{
+      setTimeout(()=>{
+        document.querySelectorAll(`#${containerId} .sbtn`).forEach((b,j)=>b.classList.toggle('active',j===i));
+        s.fn();
+      }, delay);
+      delay += 800;
+    });
+  };
+  c.appendChild(runBtn);
+}
+
+// ═══════════════════════════════════════════════
+//  FULL RESET
+// ═══════════════════════════════════════════════
+function fullReset() {
+  PC_STATUS.po1=PC_STATUS.po2=PC_STATUS.po3='idle';
+  updateTopoPC('po1','idle'); updateTopoPC('po2','idle'); updateTopoPC('po3','idle');
+  updateSidebarPC();
+  partDone=[false,false,false,false,false];
+  ['pb0','pb1','pb2','pb3','pb4'].forEach(id=>document.getElementById(id).classList.remove('done'));
+  showPart(0);
+}
+
+// ═══════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════
+updateSidebarPC();
+showPart(0);
+</script>
+</body>
+</html>
